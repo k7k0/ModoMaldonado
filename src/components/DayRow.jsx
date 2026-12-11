@@ -1,7 +1,7 @@
 import { memo, useMemo } from 'react';
 import { moonPhase, sunTimes, tideKind } from '../lib/astro.js';
 import { dayRange } from '../lib/tides.js';
-import { DAY, HOUR, MONTHS, WEEKDAYS, WEEKDAYS_LONG, arParts, dayStart, fmtTime } from '../lib/time.js';
+import { DAY, HOUR, MONTHS, MONTHS_SHORT, WEEKDAYS, WEEKDAYS_LONG, arParts, dayStart, fmtTime } from '../lib/time.js';
 import {
   ATTRIBUTION,
   SKY_LABELS,
@@ -43,7 +43,7 @@ function DayRow({ dayKey, label, dayEvents, events, levelOf, wxHours, wxFetchedA
         <div className="day-date">
           <span className="day-wd">{label ?? WEEKDAYS[p.wd]}</span>
           <span className="day-num">{p.d}</span>
-          <span className="day-month">{p.m}</span>
+          <span className="day-month">{MONTHS_SHORT[p.m - 1]}</span>
           <Moon age={moon.age} size={22} />
         </div>
         <div className="day-main">
