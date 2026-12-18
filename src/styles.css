@@ -75,9 +75,16 @@ body {
   color: var(--text);
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   -webkit-tap-highlight-color: transparent;
-  /* Nada se desplaza a lo ancho (en iPhone se arrastraba la pantalla de costado). */
-  overflow-x: hidden;
   overscroll-behavior-x: none;
+}
+/* Nada se desplaza a lo ancho (en iPhone se arrastraba la pantalla de costado). En body va
+   clip y no hidden: hidden lo vuelve un contenedor de scroll que nunca scrollea y el header
+   (sticky) se iba con la página. */
+html {
+  overflow-x: hidden;
+}
+body {
+  overflow-x: clip;
 }
 
 button {
