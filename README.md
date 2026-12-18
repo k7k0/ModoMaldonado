@@ -16,7 +16,10 @@ npm run preview    # sirve dist/ (con service worker)
 
 ## Datos
 
-Los datos se descargan del SHN y se guardan en el repo, así la app no consulta nada online.
+Los datos se descargan del SHN y se guardan en el repo, así la app no consulta nada online. Los
+puertos patrones salen de la API JSON que usa la página de tablas de marea
+(`https://api.shn.gob.ar/tablas-marea`, que sólo responde si el pedido trae el Origin/Referer de
+hidro.gov.ar); los secundarios, de la tabla HTML de `tabla-mareas.asp?op=3`.
 
 ```sh
 node scripts/scrape-secondary.mjs        # Tabla de Puertos Secundarios -> scripts/out/secondary.json
@@ -30,7 +33,7 @@ npm run data:build                       # -> src/data/ports.json y public/data/
 npm run data:year 2027
 ```
 
-Verifica que el SHN ya lo publique, borra `scripts/.cache` (si no, se reusan el formulario y la
+Verifica que el SHN ya lo publique, borra `scripts/.cache` (si no, se reusan la lista de años, los puertos y la
 tabla de secundarios viejos), descarga secundarios y el año, regenera los datos y muestra qué
 puertos aparecieron, desaparecieron o cambiaron de corrección. Los años anteriores se conservan:
 no borrar `scripts/out/primary-<año>.json` de años que se quieran seguir mostrando (para sacar

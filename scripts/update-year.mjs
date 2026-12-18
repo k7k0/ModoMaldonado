@@ -3,7 +3,7 @@
 import { spawnSync } from 'node:child_process';
 import { readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
-import { ROOT } from './shn.mjs';
+import { API, ROOT, fetchApi } from './shn.mjs';
 
 const YEAR = Number(process.argv[2]);
 if (!Number.isInteger(YEAR) || YEAR < 2000) {
@@ -25,16 +25,19 @@ function run(script, ...args) {
 
 const before = await readCatalog();
 
-// ¿Ya lo publicó el SHN? (el formulario lista los años disponibles)
-const form = await (await fetch('https://www.hidro.gov.ar/oceanografia/Tmareas/Form_Tmareas.asp')).text();
-const offered = [...form.matchAll(/<option[^>]*value="(\d{4})"/g)].map((m) => +m[1]);
+// La caché guarda los puertos y la tabla de secundarios del año anterior: hay que borrarla.
+await rm(path.join(ROOT, 'scripts', '.cache'), { recursive: true, force: true });
+
+// ¿Ya lo publicó el SHN?
+const offered = (await fetchApi('/anios-disponibles')).map(Number);
+if (!offered.length) {
+  console.error(`No se pudo leer la lista de años de ${API}/anios-disponibles. ¿Cambió la API del SHN?`);
+  process.exit(1);
+}
 if (!offered.includes(YEAR)) {
   console.error(`El SHN todavía no publica ${YEAR}. Años disponibles: ${offered.join(', ')}.`);
   process.exit(1);
 }
-
-// La caché guarda el formulario y la tabla de secundarios del año anterior: hay que borrarla.
-await rm(path.join(ROOT, 'scripts', '.cache'), { recursive: true, force: true });
 
 run('scrape-secondary.mjs');
 run('scrape-primary.mjs', String(YEAR));
