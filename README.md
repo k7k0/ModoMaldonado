@@ -42,9 +42,10 @@ uno viejo, borrar ese archivo y `public/data/<año>/` y correr `npm run data:bui
 `build-data` frena si el puerto por defecto o algún spot de Windguru (`src/config.js`) no existe
 en los datos, por ejemplo si el SHN cambió un nombre.
 
-Una GitHub Action (`.github/workflows/shn-nuevo-anio.yml`) revisa el día 1 de cada mes si el SHN
-publicó un año nuevo y, si es así, abre un issue con estos pasos. Se puede correr a mano desde la
-pestaña Actions.
+Una GitHub Action (`.github/workflows/shn-nuevo-anio.yml`) abre un issue con estos pasos el 15 de
+diciembre (el SHN publicó 2027 alrededor de esa fecha) y otra vez el 2 de enero si la app todavía no
+tiene el año. No consulta al SHN porque su API no responde desde GitHub: hay que fijarse a mano si ya
+está. Se puede correr a mano desde la pestaña Actions.
 
 ### Cálculo
 
