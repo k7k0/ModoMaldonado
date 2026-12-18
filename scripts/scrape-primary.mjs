@@ -1,75 +1,61 @@
 // Descarga las Tablas de Marea de los puertos patrones del SHN para un año.
 // Genera scripts/out/primary-<año>.json
-// Uso: node scripts/scrape-primary.mjs 2026
+// Uso: node scripts/scrape-primary.mjs 2027
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { BASE, ROOT, fetchCached, text, cells, num } from './shn.mjs';
+import { API, ROOT, fetchApi } from './shn.mjs';
 
 const YEAR = +(process.argv[2] ?? new Date().getFullYear());
 
-const form = await fetchCached(BASE + 'Form_Tmareas.asp');
-const select = form.match(/<select[^>]*name="Localidad"[\s\S]*?<\/select>/i)[0];
-const localities = [...select.matchAll(/<option[^>]*value="(\w+)"[^>]*>([\s\S]*?)<\/option>/gi)].map((m) => ({
-  code: m[1],
-  name: text(m[2]),
-}));
+// Los puertos antárticos (ambito=antartico) nunca estuvieron en la app.
+const localities = (await fetchApi('/puertos?ambito=continental')).map((p) => ({ code: p.codigo, name: p.nombre }));
 
-/** Descarga un mes. Devuelve el HTML del resultado. */
-const fetchMonth = (code, year, month) =>
-  fetchCached(BASE + 'RE_TablasDeMarea.asp', {
-    method: 'POST',
-    body: `FAnio=${year}&Localidad=${code}&FMes=${String(month).padStart(2, '0')}`,
-  });
+/** "35° 1' S" -> -35.0167 */
+function deg(s) {
+  const m = s?.match(/(\d+)°\s*(\d+)'\s*([NSEW])/);
+  if (!m) return null;
+  const v = +m[1] + m[2] / 60;
+  return +(/[SW]/.test(m[3]) ? -v : v).toFixed(4);
+}
 
-function parseHeader(html) {
-  const t = text(html);
-  const grab = (re) => t.match(re)?.[1]?.trim() ?? null;
-  const lat = t.match(/Lat\.\s*(\d+)º\s*(\d+)'\s*S/);
-  const lon = t.match(/Long\.\s*(\d+)º\s*(\d+)'\s*W/);
-  // Tabla de alturas: Pleamar máx/media, Bajamar más baja/media, Amplitud máx/media.
-  const stats = t.match(/Amplitud Pleamar Bajamar M\S+ Media M\S+ baja Media M\S+ Media ([\d,]+) ([\d,]+) ([\d,]+) ([\d,]+) ([\d,]+) ([\d,]+)/);
+function parseHeader(d) {
+  // Campos vacíos vienen como null o "-".
+  const c = Object.fromEntries(Object.entries(d.caratula ?? {}).filter(([, v]) => v && v.trim() !== '-'));
+  const q = d.cuadro;
+  const obs = (d.nivelMedio?.observacion ?? '').replace(/<br\s*\/?>/gi, ' ').replace(/\s+/g, ' ');
   return {
-    lat: lat ? -(+lat[1] + lat[2] / 60).toFixed(4) : null,
-    lon: lon ? -(+lon[1] + lon[2] / 60).toFixed(4) : null,
-    // Canales calculados sobre otro puerto (p. ej. Canal Principal a Bahía Blanca): no traen
-    // posición, nivel medio ni huso en el formato de siempre, sólo en el texto explicativo.
-    basedOn: grab(/en base a la?s? predicciones de pleamares y bajamares de\s*(.*?)\s*,\s*aplicando/i),
-    charts: grab(/Carta\/s Argentina\/s:\s*(.*?)\s*Lat\./) ?? grab(/Cartas argentinas de referencia:\s*(.*?)\.\s*Las alturas/i),
-    tz: grab(/Huso Horario:\s*([+-]?\d+)/) ?? grab(/huso horario\s*([+-]\s*\d+)/i)?.replace(/\s+/g, ''),
-    regime: grab(/Régimen de marea:\s*(.*?)\s*Establecimiento/),
-    est: grab(/Establecimiento de puerto medio:\s*(.*?)\s*Nivel medio/),
-    meanLevel: num(grab(/Nivel medio:\s*([\d,]+)/) ?? grab(/pasa\s*([\d,]+)\s*m debajo del nivel medio/)),
-    stats: stats
+    lat: deg(d.puerto.latitud),
+    lon: deg(d.puerto.longitud),
+    // Canales calculados sobre otro puerto (p. ej. Canal Principal a Bahía Blanca): lo dice la observación.
+    basedOn: obs.match(/en base a la?s? predicciones de pleamares y bajamares de\s*(.*?)\s*,\s*aplicando/i)?.[1] ?? null,
+    charts: [c.cartaArgentina, c.cartaEnc && `ENC/CNE ${c.cartaEnc}`].filter(Boolean).join(' - ') || null,
+    tz: d.puerto.husoHorario ?? null,
+    regime: c.regimenMarea ?? null,
+    est: c.establecimientoPuertoMedio?.replace(/\s+/g, ' ') ?? null, // "VIh  15min"
+    meanLevel: d.nivelMedio?.nivelMedio ?? null,
+    stats: q
       ? {
-          hwMax: num(stats[1]),
-          hwMean: num(stats[2]),
-          lwMin: num(stats[3]),
-          lwMean: num(stats[4]),
-          rangeMax: num(stats[5]),
-          rangeMean: num(stats[6]),
+          hwMax: q.pleamarMaxima,
+          hwMean: q.pleamarMedia,
+          lwMin: q.bajamarMasBaja,
+          lwMean: q.bajamarMedia,
+          rangeMax: q.amplitudMaxima,
+          rangeMean: q.amplitudMedia,
         }
       : null,
   };
 }
 
-/** Filas de predicción: [{ y, m, d, hh, mm, h }] */
-function parseRows(html, year, month) {
-  const start = html.search(/Predicciones de las Pleamares/i);
-  if (start < 0) return [];
-  const body = html.slice(start);
-  const out = [];
-  let day = null;
-  for (const m of body.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)) {
-    const c = cells(m[1]);
-    if (c.length < 3) continue;
-    const d = c[0].match(/\d+/);
-    if (d) day = +d[0];
-    const time = c[1].match(/^(\d{1,2}):(\d{2})$/);
-    const h = num(c[2]);
-    if (!day || !time || h == null) continue;
-    out.push({ y: year, m: month, d: day, hh: +time[1], mm: +time[2], h });
-  }
-  return out;
+/** Pleamares/bajamares: [{ y, m, d, hh, mm, h }] en hora argentina, tal cual la publica el SHN. */
+function parseRows(d) {
+  return (d.alturas ?? [])
+    .filter((a) => a.fechaHora && a.altura != null)
+    .sort((a, b) => (a.fechaHora < b.fechaHora ? -1 : 1))
+    .map(({ fechaHora: f, altura }) => {
+      // "2027-01-01T05:09:00-03:00"
+      const [y, m, dd, hh, mm] = f.match(/^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)/).slice(1).map(Number);
+      return { y, m, d: dd, hh, mm, h: altura };
+    });
 }
 
 /** Marca cada evento como pleamar (1) o bajamar (0) comparando con sus vecinos. */
@@ -86,29 +72,36 @@ function classify(rows, label) {
   });
 }
 
-const result = { year: YEAR, source: BASE + 'Form_Tmareas.asp', scrapedAt: new Date().toISOString(), ports: [] };
+const result = { year: YEAR, source: API, scrapedAt: new Date().toISOString(), ports: [] };
 
 for (const loc of localities) {
   process.stdout.write(`${loc.code} ${loc.name} `);
-  let meta = null;
-  let rows = [];
+  const rows = [];
   // Diciembre del año anterior: permite calcular el estado de la marea el 1/1.
   try {
-    rows.push(...parseRows(await fetchMonth(loc.code, YEAR - 1, 12), YEAR - 1, 12).slice(-8));
+    rows.push(...parseRows(await fetchApi(`/${loc.code}/${YEAR - 1}?mes=12`)).slice(-8));
   } catch {}
-  for (let month = 1; month <= 12; month++) {
-    const html = await fetchMonth(loc.code, YEAR, month);
-    meta ??= parseHeader(html);
-    rows.push(...parseRows(html, YEAR, month));
-    process.stdout.write('.');
+  let data;
+  try {
+    data = await fetchApi(`/${loc.code}/${YEAR}`);
+  } catch (err) {
+    console.warn(`\n  ! ${loc.code}: ${err.message}, se omite`);
+    continue;
   }
+  const year = parseRows(data).filter((r) => r.y === YEAR);
+  // Algunos puertos (p. ej. Canal Punta Indio) sólo publican alturas horarias, no pleamares y bajamares.
+  if (year.length > 3000) {
+    console.warn(`\n  ! ${loc.code}: ${year.length} alturas horarias en vez de pleamares/bajamares, se omite`);
+    continue;
+  }
+  rows.push(...year);
   const events = classify(rows, loc.code);
-  console.log(` ${events.length} eventos`);
+  console.log(`${events.length} eventos`);
   if (!events.some((e) => e.y === YEAR)) {
     console.warn(`  ! ${loc.code}: sin datos para ${YEAR}, se omite`);
     continue;
   }
-  result.ports.push({ ...loc, ...meta, events });
+  result.ports.push({ ...loc, ...parseHeader(data), events });
 }
 
 await mkdir(path.join(ROOT, 'scripts', 'out'), { recursive: true });

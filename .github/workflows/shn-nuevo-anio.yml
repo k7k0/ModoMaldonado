@@ -20,11 +20,14 @@ jobs:
       - name: Comparar años del SHN con los de la app
         id: anios
         run: |
-          shn=$(curl -sfL --retry 3 https://www.hidro.gov.ar/oceanografia/Tmareas/Form_Tmareas.asp \
-            | grep -oE 'value="20[0-9]{2}"' | grep -oE '20[0-9]{2}' | sort -n | tail -1)
+          # La API sólo responde a pedidos que vienen de la página de tablas de marea.
+          shn=$(curl -sfL --retry 3 https://api.shn.gob.ar/tablas-marea/anios-disponibles \
+            -H 'Origin: https://www.hidro.gov.ar' \
+            -H 'Referer: https://www.hidro.gov.ar/oceanografia/Tmareas/tabla-mareas.asp?op=1' \
+            | jq 'max // empty')
           app=$(jq '.years | max' src/data/ports.json)
           echo "SHN: $shn  App: $app"
-          if [ -z "$shn" ]; then echo "No se pudo leer el formulario del SHN" >&2; exit 1; fi
+          if [ -z "$shn" ]; then echo "No se pudo leer la lista de años del SHN" >&2; exit 1; fi
           if [ "$shn" -gt "$app" ]; then echo "nuevo=$shn" >> "$GITHUB_OUTPUT"; fi
 
       - name: Abrir issue (si no hay uno abierto)
@@ -37,7 +40,7 @@ jobs:
           if gh issue list --state open --search "$titulo in:title" --json number --jq '.[0].number' | grep -q .; then
             echo "Ya hay un issue abierto"; exit 0
           fi
-          gh issue create --title "$titulo" --body "Ya están en https://www.hidro.gov.ar/oceanografia/Tmareas/Form_Tmareas.asp
+          gh issue create --title "$titulo" --body "Ya están en https://www.hidro.gov.ar/oceanografia/Tmareas/tabla-mareas.asp?op=1
 
           Para agregarlas a la app:
 

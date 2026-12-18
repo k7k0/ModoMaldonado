@@ -4,7 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { BASE, ROOT, fetchCached, text, cells, dmToDeg, hmToMinutes, num } from './shn.mjs';
 
-const form = await fetchCached(BASE + 'Form_TMareas.asp?op=3');
+const form = await fetchCached(BASE + 'tabla-mareas.asp?op=3');
 const select = form.match(/<select[^>]*NAME="Psec"[\s\S]*?<\/select>/i)[0];
 // Las <option> no tienen value: el navegador envía el texto con espacios colapsados.
 const names = [...select.matchAll(/<option[^>]*>([\s\S]*?)<\/option>/gi)].map((m) => text(m[1]));

@@ -1,4 +1,4 @@
-// Utilidades compartidas para descargar y parsear las páginas del SHN (hidro.gov.ar).
+// Utilidades compartidas para descargar y parsear las páginas y la API del SHN.
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
@@ -6,6 +6,10 @@ import { fileURLToPath } from 'node:url';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const BASE = 'https://www.hidro.gov.ar/oceanografia/Tmareas/';
+// API JSON de la página de tablas de marea (desde fines de 2026). Responde 403 a pedidos que no
+// vienen de esa página, por eso se mandan su Origin y Referer.
+export const API = 'https://api.shn.gob.ar/tablas-marea';
+const API_HEADERS = { Origin: 'https://www.hidro.gov.ar', Referer: BASE + 'tabla-mareas.asp?op=1' };
 const CACHE_DIR = path.join(ROOT, 'scripts', '.cache');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -23,7 +27,11 @@ export async function fetchCached(url, { method = 'GET', body } = {}) {
       const res = await fetch(url, {
         method,
         body,
-        headers: body ? { 'Content-Type': 'application/x-www-form-urlencoded' } : undefined,
+        headers: body
+          ? { 'Content-Type': 'application/x-www-form-urlencoded' }
+          : url.startsWith(API)
+            ? API_HEADERS
+            : undefined,
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const text = await res.text();
@@ -37,7 +45,10 @@ export async function fetchCached(url, { method = 'GET', body } = {}) {
   }
 }
 
-const ENTITIES = { aacute: 'á', eacute: 'é', iacute: 'í', oacute: 'ó', uacute: 'ú', Aacute: 'Á', Eacute: 'É', Iacute: 'Í', Oacute: 'Ó', Uacute: 'Ú', ntilde: 'ñ', Ntilde: 'Ñ', uuml: 'ü', ordm: 'º', deg: '°', nbsp: ' ', amp: '&', quot: '"', lt: '<', gt: '>' };
+/** GET a la API del SHN, con caché. `ruta` empieza con "/". */
+export const fetchApi = async (ruta) => JSON.parse(await fetchCached(API + ruta));
+
+const ENTITIES ={ aacute: 'á', eacute: 'é', iacute: 'í', oacute: 'ó', uacute: 'ú', Aacute: 'Á', Eacute: 'É', Iacute: 'Í', Oacute: 'Ó', Uacute: 'Ú', ntilde: 'ñ', Ntilde: 'Ñ', uuml: 'ü', ordm: 'º', deg: '°', nbsp: ' ', amp: '&', quot: '"', lt: '<', gt: '>' };
 
 export function decode(s) {
   return s
