@@ -1,10 +1,13 @@
-# Revisa una vez por mes si el SHN publicó tablas de un año que la app todavía no tiene.
-# Si aparece, abre un issue (GitHub avisa por mail al dueño del repo) con los pasos a seguir.
+# Recuerda agregar las tablas del año siguiente. La API del SHN no responde desde GitHub (403),
+# así que no se puede ver si ya las publicó: se avisa en la fecha en que suele hacerlo
+# (2026: ~15 de diciembre) y otra vez a fin de mes si la app todavía no las tiene.
+# El aviso es un issue (GitHub avisa por mail al dueño del repo) con los pasos a seguir.
 name: Tablas del SHN de un año nuevo
 
 on:
   schedule:
-    - cron: '0 12 1 * *' # día 1 de cada mes, 09:00 hora argentina
+    - cron: '0 12 20 12 *' # 20 de diciembre, 09:00 hora argentina
+    - cron: '0 12 30 12 *' # 30 de diciembre, por si todavía no se agregaron
   workflow_dispatch: # también se puede correr a mano desde la pestaña Actions
 
 permissions:
@@ -17,18 +20,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Comparar años del SHN con los de la app
+      - name: Ver si la app ya tiene el año que viene
         id: anios
         run: |
-          # La API sólo responde a pedidos que vienen de la página de tablas de marea.
-          shn=$(curl -sfL --retry 3 https://api.shn.gob.ar/tablas-marea/anios-disponibles \
-            -H 'Origin: https://www.hidro.gov.ar' \
-            -H 'Referer: https://www.hidro.gov.ar/oceanografia/Tmareas/tabla-mareas.asp?op=1' \
-            | jq 'max // empty')
+          # En diciembre se espera el año siguiente; corriéndola a mano en otro mes, el actual.
+          if [ "$(date -u +%m)" = 12 ]; then anio=$(( $(date -u +%Y) + 1 )); else anio=$(date -u +%Y); fi
           app=$(jq '.years | max' src/data/ports.json)
-          echo "SHN: $shn  App: $app"
-          if [ -z "$shn" ]; then echo "No se pudo leer la lista de años del SHN" >&2; exit 1; fi
-          if [ "$shn" -gt "$app" ]; then echo "nuevo=$shn" >> "$GITHUB_OUTPUT"; fi
+          echo "Esperado: $anio  App: $app"
+          if [ "$app" -lt "$anio" ]; then echo "nuevo=$anio" >> "$GITHUB_OUTPUT"; fi
 
       - name: Abrir issue (si no hay uno abierto)
         if: steps.anios.outputs.nuevo
@@ -36,16 +35,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ANIO: ${{ steps.anios.outputs.nuevo }}
         run: |
-          titulo="El SHN publicó las tablas de marea $ANIO"
+          titulo="Agregar las tablas de marea $ANIO del SHN"
           if gh issue list --state open --search "$titulo in:title" --json number --jq '.[0].number' | grep -q .; then
             echo "Ya hay un issue abierto"; exit 0
           fi
-          gh issue create --title "$titulo" --body "Ya están en https://www.hidro.gov.ar/oceanografia/Tmareas/tabla-mareas.asp?op=1
+          gh issue create --title "$titulo" --body "Fijarse si $ANIO ya aparece en el selector de año de https://www.hidro.gov.ar/oceanografia/Tmareas/tabla-mareas.asp?op=1
 
-          Para agregarlas a la app:
+          Si está, para agregarlas a la app:
 
           \`\`\`
+          git switch -c tablas-$ANIO
           npm run data:year $ANIO
           npm run dev   # revisar
-          git add scripts/out public/data src/data && git commit -m \"Tablas del SHN $ANIO\" && git push
+          git add scripts/out public/data src/data && git commit -m \"Tablas del SHN $ANIO\"
+          git push -u origin tablas-$ANIO && gh pr create --fill
           \`\`\`"
