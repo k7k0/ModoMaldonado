@@ -1,13 +1,13 @@
 # Recuerda agregar las tablas del año siguiente. La API del SHN no responde desde GitHub (403),
 # así que no se puede ver si ya las publicó: se avisa en la fecha en que suele hacerlo
-# (2026: ~15 de diciembre) y otra vez a principio de año si la app todavía no las tiene.
+# (2026: ~15 de diciembre) y otra vez a fin de mes si la app todavía no las tiene.
 # El aviso es un issue (GitHub avisa por mail al dueño del repo) con los pasos a seguir.
 name: Tablas del SHN de un año nuevo
 
 on:
   schedule:
-    - cron: '0 12 15 12 *' # 15 de diciembre, 09:00 hora argentina
-    - cron: '0 12 2 1 *' # 2 de enero, por si todavía no se agregaron
+    - cron: '0 12 20 12 *' # 20 de diciembre, 09:00 hora argentina
+    - cron: '0 12 30 12 *' # 30 de diciembre, por si todavía no se agregaron
   workflow_dispatch: # también se puede correr a mano desde la pestaña Actions
 
 permissions:
@@ -23,7 +23,7 @@ jobs:
       - name: Ver si la app ya tiene el año que viene
         id: anios
         run: |
-          # En diciembre se espera el año siguiente; en enero (o a mano en otro mes), el actual.
+          # En diciembre se espera el año siguiente; corriéndola a mano en otro mes, el actual.
           if [ "$(date -u +%m)" = 12 ]; then anio=$(( $(date -u +%Y) + 1 )); else anio=$(date -u +%Y); fi
           app=$(jq '.years | max' src/data/ports.json)
           echo "Esperado: $anio  App: $app"
